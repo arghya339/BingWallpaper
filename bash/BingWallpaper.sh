@@ -198,8 +198,8 @@ SetWallpaper() {
 
 selected_opt=0
 while true; do
-  options=("Bing Wallpapers" "Bing Wallpaper Archive" "Bing Gallery" "Windows Spotlight" Browse)
-  mdescriptions=("https://www.bing.com/" "https://bing.npanuhin.me/" "https://binggallery.sapphire.microsoftapp.net/api/random/" "https://fd.api.iris.microsoft.com/v4/api/selection?&placement=88000820&country=ROW/" "BrowseBingImages")
+  options=("Bing Wallpapers" "NASA APOD" "Bing Wallpaper Archive" "Bing Gallery" "Windows Spotlight" Browse)
+  mdescriptions=("https://www.bing.com/" "https://science.nasa.gov/apod/archive/" "https://bing.npanuhin.me/" "https://binggallery.sapphire.microsoftapp.net/api/random/" "https://fd.api.iris.microsoft.com/v4/api/selection?&placement=88000820&country=ROW/" "BrowseBingImages")
   [ $SaveBingImages == true ] && { options+=(SetWallpaperFromSavedBingImages); mdescriptions+=(SetWallpaperFromSavedBingImages); }
   options+=(SetWallpaperFromURL SetWallpaperFromFile Settings); mdescriptions+=(SetWallpaperFromRemoteURL SetWallpaperFromImageFile BingWallpaperSettings)
   menu options eButtons mdescriptions "" $selected_opt && selected_opt=$selected
@@ -250,6 +250,35 @@ while true; do
           SetWallpaper "$images_url" "$BingImages/$fileName"
         else
           break
+        fi
+      done
+      ;;
+    NASA\ APOD)
+      currentPage=1
+      apod_idx=0
+      while true; do
+        apodJson=$(curl -sL "https://science.nasa.gov/wp-json/wp/v2/apod-basic?per_page=25&page=$currentPage")
+        dates=($(jq -r '.[].date' <<< "$apodJson" | sed 's/-//g'))
+        mapfile -t titles < <(jq -r '.[].title' <<< "$apodJson")
+        mapfile -t alts < <(jq -r '.[].alt' <<< "$apodJson")
+        hdurls=($(jq -r '.[].hdurl' <<< "$apodJson"))
+        [ $currentPage -ne 1 ] && titles+=(Previous)
+        titles+=(Next)
+        menu titles bButtons alts dates $apod_idx && apod_idx=$selected || break
+        apod_apod="${titles[apod_idx]}"
+        if [ "$apod_apod" == "Next" ]; then
+          ((currentPage++))
+        elif [ "$apod_apod" == "Previous" ]; then
+          ((currentPage--))
+        else
+          date=${dates[apod_idx]}
+          hdurl=${hdurls[apod_idx]}
+          fileName="$date.jpg"
+          Wallpaper=$(jq -r '.Wallpaper' "$BingWallpaperJson" 2>/dev/null)
+          if [ "$Wallpaper" != "$fileName" ]; then
+            [ $SaveBingImages == true ] && jq -r --arg idx "$apod_idx" '.[$idx]' <<< "$apodJson" > "$BingImages/$date.json"
+          fi
+          SetWallpaper "$hdurl" "$BingImages/$fileName"
         fi
       done
       ;;
