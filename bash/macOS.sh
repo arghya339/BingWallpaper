@@ -48,38 +48,72 @@ EOL
 
 [ -f "$BingWallpaperJson" ] && AutoUpdatesDependencies=$(jq -r '.AutoUpdatesDependencies' "$BingWallpaperJson" 2>/dev/null) || AutoUpdatesDependencies=true
 
+case "$(sw_vers --productVersion)" in
+  27.*) codename="GoldenGate" ;;
+  26.*) codename="Tahoe" ;;
+  15.*) codename="Sequoia" ;;
+  14.*) codename="Sonoma" ;;
+  13.*) codename="Ventura" ;;
+  12.*) codename="Monterey" ;;
+  11.*) codename="BigSur" ;;
+  10.15*) codename="Catalina" ;;
+  10.14*) codename="Mojave" ;;
+  10.13*) codename="HighSierra" ;;
+  10.12*) codename="Sierra" ;;
+  10.11*) codename="ElCapitan" ;;
+  10.10*) codename="Yosemite" ;;
+  10.9*) codename="Mavericks" ;;
+  10.8*) codename="MountainLion" ;;
+  10.7*) codename="Lion" ;;
+  10.6*) codename="SnowLeopard" ;;
+esac
+
+installPort() {
+  ghRespJson=$(curl -sL https://api.github.com/repos/macports/macports-base/releases/latest)
+  if jq --version &>/dev/null; then
+    dlUrl=$(jq -r --arg ew "-$codename.pkg" '.assets[] | select(.name | endswith($ew)) | .browser_download_url' <<< "$ghRespJson")
+  else
+    dlUrl=$(grep -o '"browser_download_url": *"[^"]*"' <<< "$ghRespJson" | sed 's/.*"\(https[^"]*\)"/\1/' | grep -- "-${codename}.pkg$")
+  fi
+  fileName=$(basename $dlUrl)
+
+  echo -e "$running Downloading $fileName from $dlUrl.."
+  while true; do
+    curl -L --progress-bar -C - -o $HOME/Downloads/$fileName $dlUrl && break || sleep 5
+  done
+
+  echo -e "$running Installing $fileName package.."
+  sudo installer -pkg ~/Downloads/$fileName -target "/Volumes/Macintosh HD" -allowUntrusted &>/dev/null && { echo "success"; rm -f ~/Downloads/$fileName; } || echo "failure"
+}
+
 pkgUpdate() {
-  formulae=$1
-  if echo "$outdatedFormulae" | grep -q "^$formulae" 2>/dev/null; then
-    echo -e "$running Upgrading $formulae formulae.."
-    brew upgrade "$formulae" > /dev/null 2>&1
+  if grep -q "^$1" <<< "$outdatedPorts"; then
+    echo -e "$running Upgrading $1 ports"
+    sudo port -N upgrade $1 &>/dev/null
   fi
 }
 
 pkgInstall() {
-  formulae=$1
-  if echo "$formulaeList" | grep -q "$formulae" 2>/dev/null; then
-    pkgUpdate "$formulae"
+  if grep -q "$1" <<< "$installedPorts"; then
+    pkgUpdate "$1"
   else
-    echo -e "$running Installing $formulae formulae.."
-    brew install "$formulae" > /dev/null 2>&1
+    echo -e "$running Installing $1 ports.."
+    sudo port -N install $1 &>/dev/null
   fi
 }
 
 pkgUninstall() {
-  formulaeList=$(brew list 2>/dev/null)
-  formulae=$1
-  if echo "$formulaeList" | grep -q "$formulae" 2>/dev/null; then
-    echo -e "$running Uninstalling $formulae formulae.."
-    brew uninstall "$formulae" > /dev/null 2>&1
+  installedPorts=$(port installed)
+  if grep -q "$1" <<< "$installedPorts"; then
+    echo -e "$running Uninstalling $1 ports.."
+    sudo port -N uninstall $1
   fi
 }
 
 dependencies() {
-  formulaeList=$(brew list 2>/dev/null)
-  outdatedFormulae=$(brew outdated 2>/dev/null)
+  port version &>/dev/null && sudo port selfupdate &>/dev/null || installPort
+  installedPorts=$(port installed 2>/dev/null); outdatedPorts=$(port outdated 2>/dev/null)
   
-  brew --version &>/dev/null && brew update &>/dev/null || /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
   pkgInstall "bash"
   pkgInstall "grep"
   pkgInstall "curl"
